@@ -32,6 +32,8 @@ Ask for / confirm three values before starting:
 
 4. **Resolve the conflicts** in each conflicted file. Show the user the conflicting hunks and the proposed resolution; do not guess silently on non-trivial conflicts.
 
+4a. **If anything under `config/project/` conflicted (Craft projects), follow "Craft project config conflicts" below before committing.** Editing project config is allowed while resolving merge conflicts, even though the global rule says never to edit it otherwise.
+
 5. **Stage the resolved files** (stage intentionally, by path — not `git add .`)
    ```
    git add PATH/TO/FILE.EXT
@@ -57,6 +59,21 @@ Ask for / confirm three values before starting:
    ```
    git checkout DESTINATION   # or your next working branch
    ```
+
+## Craft project config conflicts
+
+Never resolve `config/project/project.yaml` by taking the whole file from either side. It holds system config plus `meta.__names__` metadata that must stay consistent with the YAML files under `config/project/`; the rebuild below reconciles it. Run all commands through DDEV.
+
+1. Resolve every conflict under `config/project/`, keeping the intended changes from both branches. Deleted-on-one-side files follow the ticket's intent.
+2. Resolve `project.yaml` keeping the intended system config from both sides (for a bare `dateModified` conflict, keep the newer value). Leave metadata to the rebuild.
+3. Confirm the local DB is current and matches the merged branch's Craft version. If unsure, ask the user to import a fresh QA DB. Back it up first: `ddev export-db --file=/tmp/craft-before-conflict-resolution.sql.gz`
+4. `ddev composer install`
+5. `ddev php craft project-config/touch`
+6. `ddev php craft up`. If it fails, stop and fix before continuing. A failure like `Setting unknown property` on a field class usually means the DB is on a different Craft version than the branch (e.g. DB on 5.12, branch on 5.11): stop and ask the user for a matching DB instead of working around it.
+7. `ddev php craft project-config/rebuild`
+8. Review `git diff -- config/project/`: both branches' changes kept, missing metadata restored, obsolete metadata removed, generated YAML comment updates kept, unrelated rebuild changes excluded. If the DB was out of step, the diff will show unrelated scope or permission rewrites; discard those.
+9. Run `ddev php craft up` twice. The second run must report no errors or pending project config changes.
+10. Stage the intended config files by path and continue with step 5 above. If the rebuild only bumped `dateModified`, commit that as its own commit after the conflict commit.
 
 ## Notes
 - Steps 2–3 operate on `origin/` refs on purpose; the whole point is resolving against the remote's current state.
